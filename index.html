@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>日本史 クイズバトル！</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js for sound generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        /* フォント設定 */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Noto+Sans+JP:wght@400;700;900;900&display=swap');
+        body {
+            font-family: 'Noto Sans JP', 'Inter', sans-serif;
+            overflow: hidden;
+        }
+        
+        /* === 1. 3Dテキスト効果のためのカスタムCSS === */
+        /* タイトル・クリア画面用（黄色/ゴールドの派手な3D） */
+        .text-3d-title {
+            text-shadow:
+                -3px -3px 0 #ff9900, /* 影のハイライト */
+                3px 3px 0 #3b3b00,  /* 深さの影 */
+                8px 8px 0 #000000;  /* 外側の濃い影 */
+        }
+        
+        /* 問題文用（パネル内の黒文字） */
+        .text-3d-question {
+            /* 白背景の黒文字に立体感を出すため、明るい輪郭と深い影 */
+            text-shadow:
+                1px 1px 0 #ffffff, 
+                2px 2px 0 #555555, 
+                4px 4px 0 #000000; 
+        }
+
+        /* 進行状況テキスト用（黄色に黒の輪郭） */
+        .text-3d-progress {
+            text-shadow: 2px 2px 0 #000, 4px 4px 0 #6d6d00;
+        }
+
+        /* === 2. 背景テーマ (学校風) === */
+        /* transition-colorsで色の切り替わりを滑らかに */
+        .background-theme-0 { background-color: #3f3f46; /* 落ち着いた教室の壁 (Gray-700) */ }
+        .background-theme-1 { background-color: #1f2937; /* 黒板風 (Dark Gray-800) */ }
+        .background-theme-2 { background-color: #92400e; /* 古びた木の床/壁 (Orange-900) */ }
+        .background-theme-3 { background-color: #10b981; /* 明るい校庭/緑 (Emerald-500) */ }
+        .background-theme-4 { background-color: #5b21b6; /* 図書館の静けさ (Violet-700) */ }
+        
+        /* === 3. フラッシュオーバーレイ === */
+        #flash-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: white;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 9999;
+        }
+
+        .flash-animation {
+            animation: flash 0.3s ease-out;
+        }
+
+        @keyframes flash {
+            0% { opacity: 0; }
+            50% { opacity: 1; } /* 一瞬、真っ白に */
+            100% { opacity: 0; }
+        }
+
+        /* 4. パネルが割れるアニメーション用のCSS */
+        .shatter-piece {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background-color: rgba(255, 255, 255, 0.8);
+            border: 1px solid #ffffff;
+            opacity: 0;
+            animation: shatter 0.8s ease-out forwards;
+        }
+
+        @keyframes shatter {
+            0% {
+                opacity: 1;
+                transform: translate(0, 0) rotate(0deg) scale(1);
+            }
+            100% {
+                opacity: 0;
+                transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(0.5);
+            }
+        }
+
+        /* 5. キャラクター登場アニメーション */
+        .character-enter {
+            animation: characterEntry 0.5s ease-out forwards;
+            transform: translateY(100%);
+        }
+
+        @keyframes characterEntry {
+            0% { transform: translateY(100%); opacity: 0; }
+            100% { transform: translateY(0); opacity: 1; }
+        }
+
+        /* 6. クリア時の豪華演出 (お金が降る) */
+        .coin {
+            position: absolute;
+            color: gold;
+            font-size: 20px;
+            animation: fall var(--duration) linear forwards;
+            opacity: 0;
+            user-select: none;
+            text-shadow: 0 0 5px rgba(255, 215, 0, 0.8);
+        }
+
+        @keyframes fall {
+            0% {
+                opacity: 1;
+                transform: translate(0, -100px) rotate(0deg);
+            }
+            100% {
+                opacity: 0;
+                transform: translate(var(--dx), 100vh) rotate(var(--dr));
+            }
+        }
+        
+        /* 7. 爆発アニメーション (GAME OVER) */
+        .explosion-particle {
+            position: absolute;
+            background-color: orange;
+            border-radius: 50%;
+            animation: explode 1s ease-out forwards;
+        }
+
+        @keyframes explode {
+            0% {
+                opacity: 1;
+                transform: scale(1);
+            }
+            100% {
+                opacity: 0;
+                transform: scale(0.1) translate(var(--ex), var(--ey));
+            }
+        }
+    </style>
+</head>
+<!-- 背景色を初期テーマにし、色の切り替えにトランジションを設定 -->
+<body class="text-white min-h-screen flex items-center justify-center background-theme-0 transition-colors duration-500">
+
+    <!-- フラッシュオーバーレイ -->
+    <div id="flash-overlay"></div>
+    <div id="coin-container" class="fixed inset-0 pointer-events-none z-50"></div>
+    <div id="explosion-container" class="fixed inset-0 pointer-events-none z-50"></div>
+
+    <div id="app" class="w-full max-w-2xl p-4 md:p-8 relative z-10">
+
+        <!-- 1. タイトル画面 -->
+        <div id="title-screen" class="stage hidden text-center bg-gray-800 bg-opacity-90 p-10 rounded-xl shadow-2xl border-4 border-yellow-500">
+            <!-- 「ネプリーグ風」を削除 -->
+            <h1 class="text-5xl md:text-7xl font-black text-yellow-400 mb-6 text-3d-title">日本史 クイズバトル</h1>
+            <p class="text-xl mb-8 font-semibold text-gray-200">全10問！歴史の知識で運命の扉を開け！</p>
+            <button id="start-button" class="px-10 py-4 bg-red-600 hover:bg-red-700 text-white text-2xl font-bold rounded-full shadow-lg transform hover:scale-105 transition duration-300 ring-4 ring-red-400">
+                ゲームスタート！
+            </button>
+            <p class="mt-8 text-sm text-gray-400">※音が出ますのでご注意ください。</p>
+        </div>
+
+        <!-- 2. ゲーム画面 -->
+        <div id="game-screen" class="stage hidden">
+            <!-- 進行状況表示 -->
+            <div class="flex justify-between items-end mb-6">
+                <!-- 進行状況 -->
+                <div class="bg-gray-800 bg-opacity-70 p-3 rounded-lg border border-gray-600 shadow-xl">
+                    <p id="progress-text" class="text-xl font-extrabold text-yellow-300 text-3d-progress">第 1 問 / 全 10 問</p>
+                </div>
+                
+                <!-- キャラクター (人型アイコン) -->
+                <div id="quiz-master" class="flex flex-col items-center character-enter">
+                    <svg class="w-16 h-16 md:w-20 md:h-20 text-red-500" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
+                        <path fill-rule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clip-rule="evenodd"></path>
+                    </svg>
+                    <p class="text-lg font-bold text-red-400">歴史の案内人</p>
+                </div>
+            </div>
+
+            <!-- 問題パネル (上部) -->
+            <div id="question-panel-wrapper" class="relative mb-8">
+                <div id="question-panel" class="bg-white p-6 md:p-10 rounded-xl border-8 border-indigo-600 shadow-2xl transition duration-300 min-h-[220px] flex flex-col justify-center">
+                    <p id="question-text" class="text-3xl md:text-4xl font-extrabold text-gray-900 leading-snug text-center text-3d-question">
+                        問題文がここに表示されます。
+                    </p>
+                </div>
+            </div>
+
+            <!-- 2択ボタン (中央の大きな四角) -->
+            <div id="options-container" class="space-y-6">
+                <button data-answer="true" class="option-button w-full py-6 bg-blue-600 hover:bg-blue-700 text-white text-3xl font-bold rounded-xl shadow-2xl transform hover:scale-[1.02] transition duration-200 ring-4 ring-blue-400 focus:outline-none focus:ring-8">
+                    選択肢 A
+                </button>
+                <button data-answer="false" class="option-button w-full py-6 bg-green-600 hover:bg-green-700 text-white text-3xl font-bold rounded-xl shadow-2xl transform hover:scale-[1.02] transition duration-200 ring-4 ring-green-400 focus:outline-none focus:ring-8">
+                    選択肢 B
+                </button>
+            </div>
+        </div>
+
+        <!-- 3. クリア画面 -->
+        <div id="clear-screen" class="stage hidden text-center bg-yellow-900 bg-opacity-90 p-10 rounded-xl shadow-2xl border-8 border-yellow-300">
+            <h1 class="text-6xl md:text-8xl font-black text-yellow-300 mb-6 animate-pulse text-3d-title">
+                🏆 CLEAR!! 🏆
+            </h1>
+            <p class="text-3xl mb-8 font-bold text-white" style="text-shadow: 0 0 5px #000;">
+                全10問正解！<br>あなたは歴史の覇者だ！
+            </p>
+            <div class="text-5xl mb-4" id="money-emoji">
+                💰💰💰
+            </div>
+            <p class="text-xl font-semibold text-yellow-100">ジャラジャラジャラ... 報酬をゲット！</p>
+            <button onclick="window.location.reload()" class="mt-8 px-8 py-3 bg-red-600 hover:bg-red-700 text-white text-xl font-bold rounded-full shadow-lg transform hover:scale-105 transition duration-300">
+                もう一度挑戦
+            </button>
+        </div>
+
+        <!-- 4. ゲームオーバー画面 -->
+        <div id="gameover-screen" class="stage hidden text-center bg-red-900 bg-opacity-90 p-10 rounded-xl shadow-2xl border-8 border-red-500">
+            <h1 class="text-6xl md:text-8xl font-black text-red-300 mb-6 drop-shadow-lg animate-bounce text-3d-title">
+                💥 GAME OVER 💥
+            </h1>
+            <p class="text-3xl mb-8 font-bold text-white">
+                残念！歴史の暗雲に飲まれてしまった...
+            </p>
+            <button onclick="window.location.reload()" class="mt-8 px-8 py-3 bg-blue-600 hover:bg-blue-700 text-white text-xl font-bold rounded-full shadow-lg transform hover:scale-105 transition duration-300">
+                再挑戦する
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        const QUIZ_DATA = [
+            // 律令国家の暗雲（03日本史｜律令国家の暗雲.pdfより）
+            { q: "大宝律令が制定された後、地方では国司の不正行為が増加した。", a: true, hint: "律令国家の機能不全の始まりです。" },
+            { q: "税の負担を逃れるため、性別や年齢を偽って戸籍に登録することを「偽籍（ぎせき）」という。", a: true, hint: "律令国家の根幹である税収を揺るがす行為です。" },
+            { q: "国司の不正を調査するために、朝廷が派遣した臨時の監査官を「勘解由使（かげゆし）」という。", a: true, hint: "国司交代時の不正を防ぐために置かれました。" },
+            { q: "律令の不備を補うために、必要に応じて発布された法令を「格（きゃく）」と「式（しき）」という。", a: true, hint: "律令を修正・補完する目的で作られました。" },
+            { q: "口分田と土地の売買を繰り返すことで、私的な土地所有を広げた有力農民を「田堵（たと）」と呼ぶ。", a: true, hint: "後の荘園の萌芽となる現象です。" },
+            { q: "国司は任期を終え交代する際、後任の国司から仕事に問題がなかった証明書「解由状」をもらう必要があった。", a: true, hint: "これにより、不正の隠蔽が難しくなりました。" },
+            { q: "偽籍の増加などによる税の未納で、中央政府は財政的に潤っていった。", a: false, hint: "税収が減り、財政難に陥りました。" },
+            { q: "律令の条文の解釈をめぐる混乱を防ぐため、公的な解釈書である『養老律令』が編纂された。", a: false, hint: "公的な解釈書は『令集解（りょうのしゅうげ）』です。" },
+
+            // 密教とその影響（04日本史｜秘密の教えと影響.pdfより）
+            { q: "最澄が開いた宗派は真言宗、空海が開いた宗派は天台宗である。", a: false, hint: "最澄は天台宗、空海は真言宗です。山の名前で覚えましょう。" },
+            { q: "密教は、師から弟子へと秘密裏に教えが伝えられる「秘密の教え」を最大の特徴とする。", a: true, hint: "秘密性を重んじ、選ばれた弟子のみに伝えられました。" },
+            { q: "密教は、現世での利益（現世利益）を重視する。これに対し、従来の仏教は来世での救済を重視した。", a: true, hint: "祈祷などで国家や個人の災いを防ぐ役割が求められました。" },
+            { q: "空海は真言宗を開き、主要な修行の場を比叡山に置いた。", a: false, hint: "比叡山は最澄の天台宗。空海は高野山です。" },
+            { q: "最澄は天台宗を開き、法華経（ほけきょう）を最も重視した。", a: true, hint: "天台宗は法華経を中心とし、後の日本仏教の母山となります。" },
+            { q: "弘仁・貞観文化の仏像は、密教の影響で、木材を多用し、量感のある素朴な像が多く作られた。", a: true, hint: "一木造（いちぼくづくり）が主流となりました。" },
+            { q: "弘仁・貞観文化では、神像が初めて登場し、仏教と神道の融合が見られた。", a: true, hint: "神仏習合が進み、日本の神々も信仰の対象となりました。" },
+            { q: "密教美術では、人々の救済を願う優しい表情の菩薩像よりも、恐ろしい表情の明王像が多く作られるようになった。", a: true, hint: "教えを守らないものを威嚇する表現です。" },
+            { q: "天台宗の教えは、出家者だけでなく、在家でも修行が可能である。", a: false, hint: "密教系の教えは、出家して修行を積むことが基本でした。" },
+            { q: "弘仁・貞観文化の絵画では、密教で儀式に用いる曼荼羅（まんだら）が多く描かれた。", a: true, hint: "大日如来の悟りの世界を図示したものです。" },
+        ];
+
+        // グローバル変数
+        let currentQuestions = [];
+        let currentQuestionIndex = 0;
+        const NUM_QUESTIONS = 10;
+        let isProcessing = false; // 二重クリック防止フラグ
+
+        // ----------------------------------------------------
+        // 背景テーマと切り替え
+        // ----------------------------------------------------
+        const BACKGROUND_THEMES = [
+            'background-theme-0', // 教室の壁
+            'background-theme-1', // 黒板
+            'background-theme-2', // 古びた壁/床
+            'background-theme-3', // 緑
+            'background-theme-4', // 紫
+        ];
+        
+        function setBackgroundTheme(index) {
+            const body = document.body;
+            // 既存のテーマクラスを削除
+            BACKGROUND_THEMES.forEach(theme => body.classList.remove(theme));
+            // 新しいテーマクラスを追加
+            const themeIndex = index % BACKGROUND_THEMES.length;
+            body.classList.add(BACKGROUND_THEMES[themeIndex]);
+        }
+        
+        function flashScreen() {
+            const overlay = document.getElementById('flash-overlay');
+            // フラッシュアニメーションを実行
+            overlay.classList.add('flash-animation');
+            // アニメーション終了後にクラスを削除
+            setTimeout(() => {
+                overlay.classList.remove('flash-animation');
+            }, 300); // CSSアニメーションの時間と合わせる
+        }
+        
+        // ----------------------------------------------------
+        // Tone.js (サウンド) の設定
+        // ----------------------------------------------------
+        let BGM;
+        let correctSynth, incorrectSynth, shatterNoise, explosionNoise, moneyNoise;
+
+        function setupAudio() {
+            // 焦燥感あるBGM (不協和音気味で緊張感を出す)
+            BGM = new Tone.MembraneSynth({
+                pitchDecay: 0.008,
+                octaves: 2,
+                envelope: {
+                    attack: 0.0006,
+                    decay: 0.5,
+                    sustain: 0,
+                    release: 0.8
+                }
+            }).toDestination();
+            
+            const bgmPart = new Tone.Loop(time => {
+                // ドラムとシンセを混ぜて緊張感あるループを作る
+                BGM.triggerAttackRelease("C3", "8n", time);
+                BGM.triggerAttackRelease("F#3", "8n", time + Tone.Time("8n").toSeconds());
+            }, "4n").start(0);
+            
+            Tone.Transport.bpm.value = 140; // BPMを速めに設定
+            Tone.Transport.swing.value = 0.5;
+
+            // 正解音 (ピンポン!)
+            correctSynth = new Tone.PolySynth(Tone.DuoSynth).toDestination();
+
+            // 不正解音 (ブー)
+            incorrectSynth = new Tone.NoiseSynth({
+                noise: { type: 'pink' },
+                envelope: { attack: 0.005, decay: 0.1, sustain: 0 }
+            }).toDestination();
+
+            // 割れる音 (パリン!) - ノイズと短いアタックのシンセで表現
+            shatterNoise = new Tone.NoiseSynth({
+                noise: { type: 'white' },
+                envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.1 }
+            }).toDestination();
+
+            // 爆発音
+            explosionNoise = new Tone.NoiseSynth({
+                noise: { type: 'brown' },
+                envelope: { attack: 0.001, decay: 0.8, sustain: 0, release: 1 }
+            }).toDestination();
+
+            // お金がじゃらじゃら (ハイハットのような音)
+            moneyNoise = new Tone.MetalSynth({
+                frequency: 200,
+                envelope: { attack: 0.001, decay: 0.1, release: 0.1 },
+                harmonicity: 3.1,
+                modulationIndex: 1,
+                resonance: 4000,
+                octaves: 1
+            }).toDestination();
+        }
+
+        // ----------------------------------------------------
+        // サウンド再生関数
+        // ----------------------------------------------------
+        function playBGM() {
+            Tone.Transport.start();
+        }
+
+        function stopBGM() {
+            Tone.Transport.stop();
+        }
+
+        async function playCorrectSound() {
+            await correctSynth.triggerAttackRelease(["C5", "E5", "G5"], "8n");
+        }
+
+        async function playIncorrectSound() {
+            await incorrectSynth.triggerAttackRelease("2n");
+        }
+
+        async function playShatterSound() {
+            await shatterNoise.triggerAttackRelease("16n");
+        }
+
+        async function playExplosionSound(time) {
+            await explosionNoise.triggerAttackRelease("1n", time, 1);
+        }
+
+        async function playMoneySound(time) {
+            for (let i = 0; i < 5; i++) {
+                moneyNoise.triggerAttackRelease(Math.random() * 500 + 400, "32n", time + (i * 0.05));
+            }
+        }
+
+
+        // ----------------------------------------------------
+        // ゲームロジック
+        // ----------------------------------------------------
+
+        // ステージ切り替え
+        function showStage(stageId) {
+            document.querySelectorAll('.stage').forEach(el => el.classList.add('hidden'));
+            document.getElementById(stageId).classList.remove('hidden');
+        }
+
+        // クイズの初期化
+        function initializeQuiz() {
+            // 問題をシャッフルして10問選択
+            currentQuestions = QUIZ_DATA
+                .sort(() => 0.5 - Math.random())
+                .slice(0, NUM_QUESTIONS);
+            currentQuestionIndex = 0;
+            showStage('game-screen');
+            
+            // 最初の問題ロード時に背景とフラッシュを実行
+            loadQuestion(); 
+            playBGM();
+        }
+
+        // 問題の読み込みと表示
+        function loadQuestion() {
+            if (currentQuestionIndex >= NUM_QUESTIONS) {
+                // 10問完了
+                stopBGM();
+                showClearScreen();
+                return;
+            }
+
+            isProcessing = false;
+            
+            // ★ 背景の切り替えとフラッシュ ★
+            flashScreen();
+            setBackgroundTheme(currentQuestionIndex);
+            
+            const data = currentQuestions[currentQuestionIndex];
+            const qPanel = document.getElementById('question-panel');
+            const options = document.querySelectorAll('.option-button');
+            const master = document.getElementById('quiz-master');
+
+            // パネルのリセットとキャラクターのアニメーション
+            qPanel.style.opacity = '1';
+            qPanel.style.transform = 'scale(1)';
+            qPanel.style.transition = 'all 0.3s ease-in-out';
+            qPanel.classList.remove('border-red-500');
+            qPanel.classList.add('border-indigo-600');
+
+            master.classList.add('character-enter');
+            
+            // 問題文と進行状況の更新
+            document.getElementById('progress-text').textContent = `第 ${currentQuestionIndex + 1} 問 / 全 ${NUM_QUESTIONS} 問`;
+            document.getElementById('question-text').textContent = data.q;
+
+            // 選択肢の表示
+            let trueText = "正 (この文章は正しい)";
+            let falseText = "誤 (この文章は間違い)";
+
+            // ランダムにA, Bを割り当てる
+            if (Math.random() < 0.5) {
+                options[0].textContent = trueText;
+                options[0].dataset.correct = data.a;
+                options[1].textContent = falseText;
+                options[1].dataset.correct = !data.a;
+            } else {
+                options[0].textContent = falseText;
+                options[0].dataset.correct = !data.a;
+                options[1].textContent = trueText;
+                options[1].dataset.correct = data.a;
+            }
+
+            options.forEach(btn => {
+                btn.classList.remove('opacity-50', 'bg-red-500', 'bg-green-500');
+                // ボタンの色を初期の色に戻す
+                if(btn.dataset.correct === 'true') {
+                    btn.classList.remove('bg-green-700');
+                    btn.classList.add('bg-blue-600', 'hover:bg-blue-700');
+                } else {
+                    btn.classList.remove('bg-blue-700');
+                    btn.classList.add('bg-green-600', 'hover:bg-green-700');
+                }
+                btn.classList.remove('pointer-events-none');
+                btn.onclick = () => handleAnswer(btn, data.a);
+            });
+
+            // キャラクターが「ハッ！」と問題を出したような演出
+            setTimeout(() => {
+                master.classList.remove('character-enter');
+            }, 500);
+        }
+
+        // 解答処理
+        function handleAnswer(selectedButton, correctAnswer) {
+            if (isProcessing) return;
+            isProcessing = true;
+
+            const isCorrect = selectedButton.dataset.correct === 'true';
+            
+            // すべてのボタンを無効化
+            document.querySelectorAll('.option-button').forEach(btn => {
+                btn.classList.add('pointer-events-none');
+            });
+
+            if (isCorrect) {
+                // 正解演出
+                playCorrectSound();
+                showShatterEffect();
+                currentQuestionIndex++;
+                
+                // 次の質問へ
+                setTimeout(() => {
+                    // 次の問題ロード時に背景が切り替わる
+                    loadQuestion(); 
+                }, 1200);
+
+            } else {
+                // 不正解演出 -> GAME OVER
+                playIncorrectSound();
+                stopBGM();
+                showGameOverScreen(selectedButton);
+            }
+        }
+        
+        // パネルが割れる演出
+        function showShatterEffect() {
+            const panelWrapper = document.getElementById('question-panel-wrapper');
+            const panel = document.getElementById('question-panel');
+            const rect = panel.getBoundingClientRect();
+
+            // パネルを非表示にし、割れたように見せる
+            panel.style.opacity = '0';
+            panel.style.transform = 'scale(1.05)';
+            
+            playShatterSound();
+
+            const numPieces = 15;
+            for (let i = 0; i < numPieces; i++) {
+                const piece = document.createElement('div');
+                piece.classList.add('shatter-piece');
+                
+                // パネルの中心から破片をランダムな方向へ飛ばす
+                const x = rect.width / 2;
+                const y = rect.height / 2;
+                
+                // 破片の初期位置をパネルの中央に設定
+                piece.style.left = `${x}px`;
+                piece.style.top = `${y}px`;
+                
+                // 最終的な移動先 (ランダム)
+                const translateX = (Math.random() - 0.5) * 200 + 'px';
+                const translateY = (Math.random() - 0.5) * 200 + 'px';
+                const rotate = (Math.random() * 720 - 360) + 'deg';
+                
+                piece.style.setProperty('--x', translateX);
+                piece.style.setProperty('--y', translateY);
+                piece.style.setProperty('--r', rotate);
+                
+                panelWrapper.appendChild(piece);
+
+                // 0.8秒後に破片を削除
+                setTimeout(() => {
+                    piece.remove();
+                }, 800);
+            }
+        }
+
+        // クリア画面演出
+        function showClearScreen() {
+            showStage('clear-screen');
+            // お金がじゃらじゃら降る演出
+            const container = document.getElementById('coin-container');
+            const numCoins = 50;
+
+            for (let i = 0; i < numCoins; i++) {
+                const coin = document.createElement('div');
+                coin.classList.add('coin');
+                coin.textContent = ['💰', '💵', '🪙', '✨'][Math.floor(Math.random() * 4)];
+                
+                const duration = Math.random() * 2 + 1.5; // 1.5s to 3.5s
+                const startX = Math.random() * window.innerWidth;
+                const deltaX = (Math.random() - 0.5) * 300;
+                const deltaR = (Math.random() * 900 - 450) + 'deg';
+                
+                coin.style.left = `${startX}px`;
+                coin.style.setProperty('--duration', `${duration}s`);
+                coin.style.setProperty('--dx', `${deltaX}px`);
+                coin.style.setProperty('--dr', deltaR);
+                
+                container.appendChild(coin);
+                playMoneySound(i * 0.05);
+
+                setTimeout(() => coin.remove(), duration * 1000);
+            }
+        }
+
+        // ゲームオーバー画面演出
+        function showGameOverScreen(selectedButton) {
+            // 選択肢を赤くハイライト
+            selectedButton.classList.remove('bg-blue-600', 'bg-green-600', 'hover:bg-blue-700', 'hover:bg-green-700');
+            selectedButton.classList.add('bg-red-500', 'ring-4', 'ring-red-400');
+            
+            // 爆発アニメーション
+            const panel = document.getElementById('question-panel');
+            const rect = panel.getBoundingClientRect();
+            const container = document.getElementById('explosion-container');
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+
+            // パネルを赤くする
+            panel.style.opacity = '1';
+            panel.classList.remove('border-indigo-600');
+            panel.classList.add('border-red-500');
+
+            playExplosionSound(0);
+
+            const numParticles = 30;
+            for (let i = 0; i < numParticles; i++) {
+                const p = document.createElement('div');
+                p.classList.add('explosion-particle');
+                
+                // 爆発の中心位置
+                p.style.left = `${centerX}px`;
+                p.style.top = `${centerY}px`;
+                
+                // ランダムな大きさ
+                const size = Math.random() * 10 + 5;
+                p.style.width = `${size}px`;
+                p.style.height = `${size}px`;
+
+                // ランダムな移動方向
+                const angle = Math.random() * Math.PI * 2;
+                const distance = Math.random() * 150 + 50;
+                const endX = Math.cos(angle) * distance;
+                const endY = Math.sin(angle) * distance;
+                
+                p.style.setProperty('--ex', `${endX}px`);
+                p.style.setProperty('--ey', `${endY}px`);
+                
+                container.appendChild(p);
+                setTimeout(() => p.remove(), 1000);
+            }
+            
+            // 爆発アニメーションが終わってから画面を切り替え
+            setTimeout(() => {
+                showStage('gameover-screen');
+            }, 1000);
+        }
+
+
+        // ----------------------------------------------------
+        // 初期化とイベントリスナー
+        // ----------------------------------------------------
+
+        document.addEventListener('DOMContentLoaded', () => {
+            showStage('title-screen');
+            setupAudio(); // Tone.jsの初期化
+            
+            document.getElementById('start-button').addEventListener('click', async () => {
+                // ブラウザの制限解除のため、ユーザー操作でTone.start()を呼び出す
+                await Tone.start();
+                initializeQuiz();
+            });
+        });
+
+    </script>
+</body>
+</html>
